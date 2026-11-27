@@ -3,6 +3,8 @@
 
 Turning a raw inventory snapshot into a prioritised review queue for inventory planners — each exception comes with a priority, a reason, and a recommended next check. Built with Python, PostgreSQL and Power BI.
 
+![Inventory Planning Exception Dashboard](images/inventory_planning_dashboard.png)
+
 ---
 
 ## Summary
