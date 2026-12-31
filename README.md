@@ -5,6 +5,8 @@ Turning a raw inventory snapshot into a prioritised review queue for inventory p
 
 ![Inventory Planning Exception Dashboard](images/inventory_planning_dashboard.png)
 
+![Inventory Planning Exception Dashboard](images/inventory_planning_dashboard.png)
+
 ---
 
 ## Summary
