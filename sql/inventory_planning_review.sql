@@ -1,8 +1,12 @@
-CREATE OR REPLACE VIEW inventory_planning_review AS
+-- Column order changed, so the old view must be dropped first
+DROP VIEW IF EXISTS inventory_planning_review;
+
+CREATE VIEW inventory_planning_review AS
 WITH inventory_metrics AS (
     SELECT
         "SKU_Name",
         "Warehouse_ID",
+        "Batch_ID",
         "ATP",
         "Avg_Daily_Sales",
         "Lead_Time_Demand",
@@ -34,6 +38,9 @@ WITH inventory_metrics AS (
 SELECT
     *,
 
+    -- Stable unique key: used by Power Automate to avoid logging the same exception twice
+    CONCAT_WS('|', "SKU_Name", "Warehouse_ID", "Batch_ID") AS exception_id,
+
     CASE
         WHEN review_priority = 'P1'
             THEN 'On-hand inventory is insufficient to cover existing allocations.'
@@ -63,4 +70,3 @@ SELECT
 FROM inventory_metrics;
 
 select * from inventory_planning_review;
-
