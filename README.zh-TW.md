@@ -1,4 +1,4 @@
-# Inventory Planning Exception Analysis
+# Inventory Planning Exception Analysis & Tracking
 [English](README.md) | **繁體中文**
 
 將庫存快照轉成附有優先級、標記原因與建議檢查事項的檢查清單，再以 Power Automate Desktop 一鍵通知新增異常並記錄後續處理狀態。使用 Python、PostgreSQL、Power Automate Desktop 與 Power BI。

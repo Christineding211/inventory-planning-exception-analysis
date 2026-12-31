@@ -1,4 +1,4 @@
-# Inventory Planning Exception Analysis
+# Inventory Planning Exception Analysis & Tracking
 **English** | [繁體中文](README.zh-TW.md)
 
 Turning a raw inventory snapshot into a prioritised review queue for inventory planners — each exception comes with a priority, a reason, and a recommended next check. A one-click Power Automate Desktop flow then reports new exceptions and logs them for follow-up. Built with Python, PostgreSQL, Power Automate Desktop and Power BI.
