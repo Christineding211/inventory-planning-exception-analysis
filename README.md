@@ -1,6 +1,9 @@
 # Inventory Planning Exception Analysis
+**English** | [繁體中文](README.zh-TW.md)
 
-Turning a raw inventory snapshot into a prioritised review queue for inventory planners — each exception comes with a priority, a reason, and a recommended next check. Built with Python, PostgreSQL and Power BI.
+Turning a raw inventory snapshot into a prioritised review queue for inventory planners — each exception comes with a priority, a reason, and a recommended next check. A one-click Power Automate Desktop flow then reports new exceptions and logs them for follow-up. Built with Python, PostgreSQL, Power Automate Desktop and Power BI.
+
+![Inventory Planning Exception Dashboard](images/inventory_planning_dashboard.png)
 
 ---
 
@@ -12,6 +15,7 @@ Turning a raw inventory snapshot into a prioritised review queue for inventory p
 | **Most urgent** | **28 records (2.8%)** already have negative ATP — on-hand stock cannot cover existing allocations → **P1** |
 | **Main risk** | **294 records (29.4%)** → **P2**: stock covers current allocations but will run out before replenishment arrives; **91%** of all exceptions |
 | **By warehouse** | Exception rates range from **28.6% to 36.4%** across five warehouses; WHDPS is highest (80 records, 36.36%) |
+| **Notification & tracking** | One click refreshes the data, reports **only new exceptions** and logs them with a status; a second run on unchanged data reported **0** |
 
 ---
 
@@ -64,7 +68,12 @@ flowchart LR
     A["Kaggle dataset<br/>inventory_planning.xlsx<br/>1,000 rows × 37 columns"] --> B["Python / pandas<br/>Type conversion · Data quality checks<br/>ATP / LTD / Days of Cover"]
     B --> C[("PostgreSQL<br/>inventory_planning_snapshot")]
     C --> D["SQL Views<br/>Overall metrics · Warehouse metrics<br/>Review queue"]
-    D --> E["Power BI<br/>Exception Dashboard<br/>Review Queue"]
+    D --> E["Power BI — page 1<br/>Exception Dashboard<br/>Review Queue"]
+    D --> F["CSV export<br/>New exceptions only"]
+    F --> G["Power Automate Desktop<br/>Notification report"]
+    G --> H[("exception_log.csv<br/>Status per exception")]
+    H --> I["Power BI — page 2<br/>Exception Tracking"]
+    H -. "skip unclosed exceptions" .-> F
 ```
 
 ### Data Source
@@ -81,17 +90,17 @@ Public Kaggle dataset [Inventory Management – Grocery Industry](https://www.ka
 | Duplicates | Checked on `SKU_Name + Warehouse_ID + Batch_ID` — **no duplicates** |
 | Missing values | Only the optional `Notes` field has missing values (834); no gaps in key date or numeric fields |
 
-The cleaned snapshot is written to PostgreSQL as `inventory_planning_snapshot` (fully replaced on each run). It keeps the fields needed for planning decisions: SKU, warehouse, batch, stock quantities, ATP, average daily sales, lead time, lead-time demand, exception flags and days of cover.
+The cleaned snapshot is written to PostgreSQL as `inventory_planning_snapshot` (all rows are replaced on each run). It keeps the fields needed for planning decisions: SKU, warehouse, batch, stock quantities, ATP, average daily sales, lead time, lead-time demand, exception flags and days of cover.
 
 ### Analytical Layer (SQL Views)
 
-Three PostgreSQL views feed Power BI, keeping the metric logic in the database and leaving the report to handle presentation only:
+Three PostgreSQL views feed the first Power BI page and the exception export, keeping the metric logic in the database and leaving the report to handle presentation only:
 
 | View | Purpose |
 | --- | --- |
 | `inventory_planning_metrics` | Total records, exception counts and percentages, plus a missing-flag check |
 | `warehouse_except_metrics` | Record count, exception count and exception rate by warehouse |
-| `inventory_planning_review` | Priority, supporting metrics, flag reason and suggested check for every record |
+| `inventory_planning_review` | Priority, supporting metrics, flag reason, suggested check and a unique `exception_id` for every record |
 
 ---
 
@@ -139,14 +148,67 @@ The Review Queue at the bottom of the dashboard comes from the `inventory_planni
 
 ---
 
-## 5. Limitations & Next Steps
+## 5. Notification & Tracking
+
+A dashboard only helps when someone opens it. The Power Automate Desktop flow turns the review queue into a short report of what is **new**, and keeps a log of what is still unresolved.
+
+### Flow Steps
+
+| Step | Action | Why |
+| :---: | --- | --- |
+| 1 | Run `scripts/run_pipeline.py` | Refresh PostgreSQL and the views, then export the CSV files |
+| 2 | Stop and show the error if Python fails | Avoid reporting from outdated files |
+| 3 | Read `new_exceptions.csv`; stop if it is empty | No new exceptions, no notification |
+| 4 | Loop through the rows: list each P1, count P2 | Keep the report short enough to act on |
+| 5 | Write `notification.txt` | Notification report |
+| 6 | Append the new rows to `exception_log.csv` | Start tracking them |
+
+Report from the first run (shortened):
+
+```text
+Inventory Exception Report
+New exceptions: 322
+P1 - Allocation Shortfall: 28
+P2 - Stock-out Risk: 294 (see new_exceptions.csv)
+
+P1 action: Verify physical stock, reserved and committed quantities; review allocation priorities and incoming stock.
+
+P1 items:
+- Beverages Product 468 | WHMDN | BATCH8907 | ATP -175
+...
+```
+
+### Avoiding Repeat Notifications
+
+Each exception is identified by `SKU + Warehouse + Batch` (`exception_id`). SKU and warehouse alone are not enough, because one SKU can have several batches in the same warehouse. The script compares current exceptions with the log:
+
+| In the log | Still an exception on the next run? | Result |
+| --- | --- | --- |
+| Not logged | Yes | Reported as new |
+| `Open` or `In review` | Yes | Not reported again |
+| `Closed` | Yes | Reported again, because the problem is still there |
+
+First run: 322 new exceptions logged. Second run on the same data: 0 new, and the log did not grow.
+
+### Exception Tracking Page
+
+![Inventory Exception Tracking](images/Inventory%20Exception%20Tracking.png)
+
+The second Power BI page reads `exception_log.csv` and shows unresolved exceptions, status by warehouse and a tracking list. The planner updates `status` in the log (`Open` → `In review` → `Closed`). All 322 exceptions are `Open` here because none has been worked on; this is a public dataset.
+
+---
+
+## 6. Limitations & Next Steps
 
 | Limitation | Impact | Next step |
 | --- | --- | --- |
-| Single point-in-time snapshot | Trends and the duration of exceptions cannot be observed | Store snapshots periodically and track whether exceptions are resolved |
+| Single point-in-time snapshot | Trends in stock and demand cannot be observed | Store snapshots periodically and compare them with the exception log |
 | Damaged quantity not deducted from ATP | Available stock may be overstated; actual exceptions may be higher | Include damaged stock in ATP and compare the results |
 | Demand estimated from average daily sales | Seasonality and demand variability are not captured | Use the demand forecast field or incorporate demand variability |
 | No safety stock | The stock-out risk threshold may be too lenient | Add safety stock and flag on `ATP < LTD + SS` |
+| Flow is started manually | Exceptions are only found when someone runs it | Schedule the flow, which needs a premium Power Automate licence |
+| Notification is a text file | Planners have to open the report themselves | Send it by email or Teams |
+| Status is edited in a CSV file | Suits one user; no record of who closed an exception or when | Move the log to PostgreSQL or a SharePoint list, with owner, closing date and outcome |
 | Public Kaggle dataset | Value distributions may not reflect a real business | Treat as a validation of the method; confirm conclusions with real data |
 
 ---
@@ -156,27 +218,47 @@ The Review Queue at the bottom of the dashboard comes from the `inventory_planni
 ```text
 .
 ├── README.md
+├── README.zh-TW.md
 ├── docker-compose.yml                   # PostgreSQL environment
 ├── notebooks/
 │   ├── 01_data_exploration.ipynb        # Cleaning, metric calculation, load to PostgreSQL
 │   └── inventory_planning.xlsx          # Raw Kaggle data
+├── scripts/
+│   └── run_pipeline.py                  # One command: clean, load, create views, export CSV files
 ├── sql/
 │   ├── inventory_planning_metrics.sql   # Overall exception metrics view
 │   ├── warehouse_except_metrics.sql     # Exception rate by warehouse view
 │   └── inventory_planning_review.sql    # Review queue: priority, reason and suggested check
 └── images/
-    └── inventory_planning_dashboard.png
+    ├── inventory_planning_dashboard.png
+    └── Inventory Exception Tracking.png
 ```
 
 ## How to Run
 
+**1. Start PostgreSQL.** Create a `.env` file containing `POSTGRES_PASSWORD=<your password>`, then:
+
 ```bash
-# 1. Start PostgreSQL
 docker compose up -d
-
-# 2. Run notebooks/01_data_exploration.ipynb to clean the data and load inventory_planning_snapshot
-
-# 3. Run the scripts in sql/ to create the analytical views
-
-# 4. Connect Power BI to PostgreSQL and build the report from the views
 ```
+
+**2. Run the pipeline.** It loads the data, creates the views and exports the CSV files. The output folder must already exist.
+
+```bash
+pip install pandas openpyxl sqlalchemy psycopg2-binary
+python scripts/run_pipeline.py --out "<output folder>"
+```
+
+The script asks for the database password unless the `PGPASSWORD` environment variable is set. Power Automate needs that variable, because nobody is there to type the password. Use `--input` to run it on another Excel file with the same columns.
+
+| Output | Content |
+| --- | --- |
+| `inventory_exceptions.csv` | All current exceptions |
+| `new_exceptions.csv` | Exceptions without an unclosed entry in the log |
+| `exception_log.csv` | Tracking log; the script creates the header, Power Automate adds the rows |
+
+**3. Build the Power Automate Desktop flow** with the steps in [section 5](#5-notification--tracking).
+
+**4. Connect Power BI** to the PostgreSQL views (page 1) and `exception_log.csv` (page 2). Remove blank rows from the log in Power Query.
+
+`notebooks/01_data_exploration.ipynb` shows how the data was explored and the rules were developed. It is not needed to run the pipeline.
